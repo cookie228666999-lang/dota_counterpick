@@ -1,3 +1,23 @@
+// Инициализация Telegram Mini App
+if (window.Telegram && window.Telegram.WebApp) {
+  window.Telegram.WebApp.ready();
+  window.Telegram.WebApp.expand();
+}
+
+function showPage(name) {
+  document.querySelectorAll('.page').forEach(function(p) {
+    p.classList.remove('active');
+  });
+  document.querySelectorAll('.nav-btn').forEach(function(b) {
+    b.classList.remove('active');
+  });
+  document.getElementById('page-' + name).classList.add('active');
+  event.currentTarget.classList.add('active');
+
+  if (name === 'heroes') loadHeroesPage();
+  if (name === 'patches') loadPatches();
+}
+
 let TOKEN = null;
 
 async function getToken() {
@@ -60,8 +80,12 @@ const positionMap = {
   'Hard supp': 5
 };
 
+const posNames = { 1: 'Carry', 2: 'Mid', 3: 'Offlane', 4: 'Soft supp', 5: 'Hard supp' };
+
 let selectedRole = null;
 let allHeroesCache = null;
+let allItemsCache = null;
+let heroesPageLoaded = false;
 
 const roleBtns = document.querySelectorAll('.role-btn');
 
@@ -86,6 +110,14 @@ async function fetchAllHeroes() {
   heroes.forEach(function(h) { map[h.id] = h; });
   allHeroesCache = map;
   return map;
+}
+
+async function fetchAllItems() {
+  if (allItemsCache) return allItemsCache;
+  const resp = await fetch('https://api.opendota.com/api/constants/items');
+  const items = await resp.json();
+  allItemsCache = items;
+  return items;
 }
 
 async function loadHeroes() {
@@ -150,7 +182,7 @@ loadHeroes();
 const searchInput = document.querySelector('#search');
 searchInput.addEventListener('input', function() {
   const query = searchInput.value.toLowerCase();
-  document.querySelectorAll('.hero-row').forEach(function(row) {
+  document.querySelectorAll('#page-draft .hero-row').forEach(function(row) {
     const nameEl = row.querySelector('.hero-name');
     if (!nameEl) return;
     const name = nameEl.textContent.toLowerCase();
@@ -238,3 +270,364 @@ async function showCounters(heroId, heroName) {
     }
   });
 }
+
+async function loadHeroesPage() {
+  if (heroesPageLoaded) return;
+  heroesPageLoaded = true;
+
+  const list = document.getElementById('heroes-list');
+  list.innerHTML = '<div style="padding:20px; color:#666; text-align:center;">Загрузка тир-листа...</div>';
+
+  const token = await getToken();
+  const heroMap = await fetchAllHeroes();
+
+  const positions = [1, 2, 3, 4, 5];
+
+  const allStats = {};
+
+  await Promise.all(positions.map(async function(pos) {
+    const query = '{ heroStats { winMonth( bracketIds: [DIVINE, IMMORTAL] positionIds: [POSITION_' + pos + '] take: 120 ) { heroId winCount matchCount } } }';
+    const resp = await fetch('https://api.stratz.com/graphql', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', 'Authorization': 'Bearer ' + token },
+      body: JSON.stringify({ query })
+    });
+    const data = await resp.json();
+    data.data.heroStats.winMonth.forEach(function(s) {
+      if (!allStats[s.heroId]) allStats[s.heroId] = {};
+      if (!allStats[s.heroId][pos]) allStats[s.heroId][pos] = { winCount: 0, matchCount: 0 };
+      allStats[s.heroId][pos].winCount += s.winCount;
+      allStats[s.heroId][pos].matchCount += s.matchCount;
+    });
+  }));
+
+  list.innerHTML = '';
+
+  const searchHeroes = document.getElementById('search-heroes');
+  searchHeroes.addEventListener('input', function() {
+    const q = this.value.toLowerCase();
+    list.querySelectorAll('.hero-row').forEach(function(row) {
+      const name = row.querySelector('.hero-name');
+      if (!name) return;
+      row.style.display = name.textContent.toLowerCase().includes(q) ? 'flex' : 'none';
+    });
+  });
+
+  const tierColors = { 'S': '#FFD700', 'A': '#c8a84b', 'B': '#888', 'C': '#555', 'D': '#3a3a3a' };
+
+  positions.forEach(function(pos) {
+    const section = document.createElement('div');
+    section.className = 'pos-section';
+    section.dataset.pos = pos;
+    section.style.marginBottom = '24px';
+    if (pos !== 1) section.style.display = 'none';
+
+    const header = document.createElement('div');
+    header.style.cssText = 'color:#c8a84b; font-weight:700; letter-spacing:2px; font-size:14px; margin:16px 0 8px; border-bottom:1px solid #2a2d35; padding:8px 6px 6px 6px;';
+    header.textContent = 'POS ' + pos + ' — ' + posNames[pos];
+    section.appendChild(header);
+
+    const heroes = [];
+    Object.entries(allStats).forEach(function(entry) {
+      const heroId = entry[0];
+      const stats = entry[1];
+      if (!stats[pos] || stats[pos].matchCount < 50) return;
+      const hero = heroMap[heroId];
+      if (!hero) return;
+      const heroName = hero.name.replace('npc_dota_hero_', '');
+      const pos_list = heroPositions[heroName];
+      if (!pos_list || !pos_list.includes(pos)) return;
+      const wr = (stats[pos].winCount / stats[pos].matchCount) * 100;
+      heroes.push({ hero, wr: wr.toFixed(1), matchCount: stats[pos].matchCount });
+    });
+
+    heroes.sort(function(a, b) { return b.wr - a.wr; });
+
+    ['S', 'A', 'B', 'C', 'D'].forEach(function(tier) {
+      const tierHeroes = heroes.filter(function(h) {
+        const w = parseFloat(h.wr);
+        if (tier === 'S') return w >= 56;
+        if (tier === 'A') return w >= 53 && w < 56;
+        if (tier === 'B') return w >= 50 && w < 53;
+        if (tier === 'C') return w >= 47 && w < 50;
+        if (tier === 'D') return w < 47;
+      });
+
+      if (tierHeroes.length === 0) return;
+
+      const tierLabel = document.createElement('div');
+      tierLabel.style.cssText = 'font-size:13px; font-weight:700; color:' + tierColors[tier] + '; margin:10px 0 4px; padding:4px 8px; background:' + tierColors[tier] + '22; border-radius:4px; display:inline-block;';
+      tierLabel.textContent = tier + ' тир';
+      section.appendChild(tierLabel);
+
+      tierHeroes.forEach(function(h) {
+        const row = document.createElement('div');
+        row.className = 'hero-row';
+        row.style.cursor = 'pointer';
+        row.addEventListener('click', function() {
+          showHeroPage(h.hero.id, h.hero.localized_name, pos);
+        });
+        row.innerHTML =
+          '<img src="https://cdn.cloudflare.steamstatic.com/apps/dota2/images/dota_react/heroes/icons/' +
+          h.hero.name.replace('npc_dota_hero_', '') + '.png" class="hero-icon">' +
+          '<div><div class="hero-name">' + h.hero.localized_name + '</div></div>' +
+          '<div style="text-align:right;">' +
+            '<div class="winrate" style="color:' + tierColors[tier] + '">' + h.wr + '%</div>' +
+            '<div style="font-size:11px; color:#666;">винрейт</div>' +
+          '</div>';
+        section.appendChild(row);
+      });
+    });
+
+    list.appendChild(section);
+  });
+}
+
+async function loadPatches() {
+  const container = document.getElementById('patches-list');
+  if (container.children.length > 0) return;
+
+  container.innerHTML = '<div style="padding:20px; color:#666; text-align:center;">Загрузка патчей...</div>';
+
+  const patches = [
+    {
+      version: '7.41c',
+      date: '07.05.2026',
+      summary: 'Нерфы Batrider и Puck, Roshan остаётся закрытым. Valve продолжает балансировать мету после крупного патча 7.41.',
+      url: 'https://www.dota2.com/patches/7.41c',
+      isNew: true,
+      heroCount: 18
+    },
+    {
+      version: '7.41b',
+      date: '08.04.2026',
+      summary: 'Остановлено доминирование Meepo. Valve зафиксировала новую мету после удаления Facets.',
+      url: 'https://www.dota2.com/patches/7.41b',
+      isNew: false,
+      heroCount: 24
+    },
+    {
+      version: '7.41',
+      date: '19.03.2026',
+      summary: 'Крупный патч — удалены Facets, переработаны таланты героев, изменены механики нейтральных предметов.',
+      url: 'https://www.dota2.com/patches/7.41',
+      isNew: false,
+      heroCount: 60
+    }
+  ];
+
+  container.innerHTML = '';
+
+  patches.forEach(function(patch) {
+    const card = document.createElement('div');
+    card.style.cssText = 'background:#1a1d24; border-radius:10px; padding:16px; margin-bottom:12px; border:1px solid #2a2d35; border-left:3px solid #c8a84b; position:relative;';
+
+    const badge = patch.isNew ? '<span style="background:#c8a84b; color:#0e1117; font-size:10px; font-weight:700; padding:2px 7px; border-radius:4px; letter-spacing:1px; margin-left:8px;">НОВЫЙ</span>' : '';
+
+    card.innerHTML =
+      '<div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:8px;">' +
+        '<div style="display:flex; align-items:center;">' +
+          '<span style="color:#c8a84b; font-weight:700; font-size:16px;">Патч ' + patch.version + '</span>' +
+          badge +
+        '</div>' +
+        '<span style="color:#666; font-size:12px;">' + patch.date + '</span>' +
+      '</div>' +
+      '<div style="color:#ccc; font-size:13px; line-height:1.6; margin-bottom:8px;">' + patch.summary + '</div>' +
+      '<div style="color:#666; font-size:12px; margin-bottom:12px;">Изменено героев: <span style="color:#c8a84b;">' + patch.heroCount + '</span></div>' +
+      '<a href="' + patch.url + '" target="_blank" style="color:#c8a84b; font-size:13px; text-decoration:none; border:1px solid #c8a84b; padding:4px 12px; border-radius:6px;">Полные ноты →</a>';
+
+    container.appendChild(card);
+  });
+}
+
+let currentTierPos = 1;
+
+function filterTierByPos(pos, btn) {
+  currentTierPos = pos;
+  document.querySelectorAll('.tier-role-btn').forEach(function(b) {
+    b.classList.remove('active');
+  });
+  btn.classList.add('active');
+
+  const list = document.getElementById('heroes-list');
+  list.querySelectorAll('.pos-section').forEach(function(s) {
+    s.style.display = s.dataset.pos == pos ? 'block' : 'none';
+  });
+}
+
+function buildItemSection(title, items, itemsData, color) {
+  if (!items || items.length === 0) return '';
+  let html = '<div style="margin-bottom:16px;">' +
+    (title ? '<div style="font-size:12px; font-weight:700; color:' + color + '; letter-spacing:1px; margin-bottom:8px; text-transform:uppercase;">' + title + '</div>' : '') +
+    '<div style="display:flex; flex-wrap:wrap; gap:8px;">';
+
+  items.forEach(function(item) {
+    const itemData = itemsData[item.item_name];
+    if (!itemData) return;
+    const imgUrl = 'https://cdn.cloudflare.steamstatic.com/apps/dota2/images/dota_react/items/' + item.item_name.replace('item_', '') + '.png';
+    html +=
+      '<div style="text-align:center; width:52px;">' +
+        '<img src="' + imgUrl + '" style="width:48px; height:36px; border-radius:4px; border:1px solid #333;" title="' + (itemData.dname || item.item_name) + '">' +
+        '<div style="font-size:9px; color:#888; margin-top:2px; overflow:hidden; white-space:nowrap; text-overflow:ellipsis;">' + (itemData.dname || '') + '</div>' +
+      '</div>';
+  });
+
+  html += '</div></div>';
+  return html;
+}
+
+async function showHeroPage(heroId, heroName, position) {
+  const list = document.getElementById('heroes-list');
+  const searchHeroes = document.getElementById('search-heroes');
+  searchHeroes.style.display = 'none';
+  document.querySelector('.tier-roles').style.display = 'none';
+
+  list.innerHTML = '<div style="padding:20px; color:#666; text-align:center;">Загрузка...</div>';
+
+  const heroMap = await fetchAllHeroes();
+  const hero = heroMap[heroId];
+  const heroSlug = hero.name.replace('npc_dota_hero_', '');
+
+  const [matchupsResp, itemsResp, itemDataResp, itemConstResp] = await Promise.all([
+    fetch('https://api.opendota.com/api/heroes/' + heroId + '/matchups'),
+    fetch('https://api.opendota.com/api/heroes/' + heroId + '/itemPopularity'),
+    fetchAllItems(),
+    fetch('https://api.opendota.com/api/constants/item_ids')
+  ]);
+
+  const matchups = await matchupsResp.json();
+  const itemPop = await itemsResp.json();
+  const itemsData = itemDataResp;
+  const itemIds = await itemConstResp.json();
+
+  function parseItems(obj, limit) {
+    if (!obj) return [];
+    return Object.entries(obj)
+      .map(function(e) {
+        return { item_name: itemIds[e[0]], count: e[1] };
+      })
+      .filter(function(i) { return i.item_name; })
+      .sort(function(a, b) { return b.count - a.count; })
+      .slice(0, limit);
+  }
+
+  const startItems = parseItems(itemPop.start_game_items, 6);
+  const midItems = parseItems(itemPop.mid_game_items, 10);
+  const midNames = midItems.map(function(i) { return i.item_name; });
+  const lateItems = parseItems(itemPop.late_game_items, 20).filter(function(i) {
+    return !midNames.includes(i.item_name);
+  }).slice(0, 10);
+  const lateNames = lateItems.map(function(i) { return i.item_name; });
+  const situational = parseItems(itemPop.late_game_items, 40).filter(function(i) {
+    return !midNames.includes(i.item_name) && !lateNames.includes(i.item_name);
+  }).slice(0, 10);
+
+  // Фильтруем матчапы по позиции если передана
+  function filterByPos(arr, pos) {
+    if (!pos) return arr;
+    return arr.filter(function(m) {
+      const h = heroMap[m.hero_id || m.id];
+      if (!h) return false;
+      const hName = h.name.replace('npc_dota_hero_', '');
+      const positions = heroPositions[hName];
+      return positions && positions.includes(pos);
+    });
+  }
+
+  const posLabel = position ? ' · ' + posNames[position] : '';
+
+  const bad_against = filterByPos(matchups.filter(function(m) { return m.games_played >= 100; }), position)
+    .map(function(m) { return { id: m.hero_id, games: m.games_played, winrate: ((m.wins / m.games_played) * 100).toFixed(1) }; })
+    .sort(function(a, b) { return a.winrate - b.winrate; })
+    .slice(0, 5);
+
+  const good_against = filterByPos(matchups.filter(function(m) { return m.games_played >= 100; }), position)
+    .map(function(m) { return { id: m.hero_id, games: m.games_played, winrate: ((m.wins / m.games_played) * 100).toFixed(1) }; })
+    .sort(function(a, b) { return b.winrate - a.winrate; })
+    .slice(0, 5);
+
+  const synergies = matchups
+    .filter(function(m) { return m.games_played >= 100; })
+    .map(function(m) { return { id: m.hero_id, games: m.games_played, winrate: ((m.wins / m.games_played) * 100).toFixed(1) }; })
+    .sort(function(a, b) { return b.winrate - a.winrate; })
+    .slice(0, 5);
+
+  list.innerHTML =
+    '<div style="padding:12px 0; border-bottom:1px solid #2a2d35; margin-bottom:16px;">' +
+      '<button id="hero-back-btn" style="background:transparent; border:1px solid #444; color:#ccc; padding:6px 14px; border-radius:6px; cursor:pointer;">← Назад</button>' +
+    '</div>' +
+
+    '<div style="display:flex; align-items:center; gap:16px; margin-bottom:20px;">' +
+      '<img src="https://cdn.cloudflare.steamstatic.com/apps/dota2/images/dota_react/heroes/icons/' + heroSlug + '.png" style="width:64px; height:64px; border-radius:10px; border:2px solid #c8a84b;">' +
+      '<div>' +
+        '<div style="font-size:20px; font-weight:700; color:#c8a84b; letter-spacing:1px;">' + heroName + '</div>' +
+        '<div style="font-size:12px; color:#666; margin-top:4px;">Divine / Immortal' + posLabel + '</div>' +
+      '</div>' +
+    '</div>' +
+
+    '<div style="background:#1a1d24; border-radius:10px; padding:14px; margin-bottom:20px;">' +
+      '<div style="font-size:13px; font-weight:700; color:#c8a84b; letter-spacing:1px; margin-bottom:12px; text-transform:uppercase;">Сборка</div>' +
+      buildItemSection('Старт', startItems, itemsData, '#888') +
+      buildItemSection('Середина игры', midItems, itemsData, '#c8a84b') +
+      buildItemSection('Лейт', lateItems, itemsData, '#FFD700') +
+      '<div style="margin-top:8px;">' +
+        '<button id="situational-toggle" style="background:transparent; border:1px solid #444; color:#888; padding:5px 12px; border-radius:6px; cursor:pointer; font-size:12px;">Ситуативные ▼</button>' +
+        '<div id="situational-items" style="display:none; margin-top:10px;">' +
+          buildItemSection('', situational, itemsData, '#666') +
+        '</div>' +
+      '</div>' +
+    '</div>' +
+
+    '<div style="margin-bottom:20px;">' +
+      '<div style="font-size:13px; font-weight:700; color:#c8a84b; letter-spacing:1px; margin-bottom:8px; text-transform:uppercase;">Синергии</div>' +
+      '<div id="synergy-list"></div>' +
+    '</div>' +
+
+    '<div style="margin-bottom:20px;">' +
+      '<div style="font-size:13px; font-weight:700; color:#4caf50; letter-spacing:1px; margin-bottom:8px; text-transform:uppercase;">Хорош против</div>' +
+      '<div id="good-against-list"></div>' +
+    '</div>' +
+
+    '<div style="margin-bottom:20px;">' +
+      '<div style="font-size:13px; font-weight:700; color:#e57373; letter-spacing:1px; margin-bottom:8px; text-transform:uppercase;">Слабее против</div>' +
+      '<div id="bad-against-list"></div>' +
+    '</div>';
+
+  document.getElementById('situational-toggle').addEventListener('click', function() {
+    const el = document.getElementById('situational-items');
+    const isHidden = el.style.display === 'none';
+    el.style.display = isHidden ? 'block' : 'none';
+    this.textContent = isHidden ? 'Ситуативные ▲' : 'Ситуативные ▼';
+  });
+
+  function buildRows(containerId, heroes, label, color) {
+    const container = document.getElementById(containerId);
+    heroes.forEach(function(m) {
+      const h = heroMap[m.id];
+      if (!h) return;
+      const row = document.createElement('div');
+      row.className = 'hero-row';
+      row.innerHTML =
+        '<img src="https://cdn.cloudflare.steamstatic.com/apps/dota2/images/dota_react/heroes/icons/' +
+        h.name.replace('npc_dota_hero_', '') + '.png" class="hero-icon">' +
+        '<div><div class="hero-name">' + h.localized_name + '</div></div>' +
+        '<div style="text-align:right;">' +
+          '<div style="color:' + color + '; font-weight:500;">' + m.winrate + '%</div>' +
+          '<div style="font-size:11px; color:#666;">' + label + '</div>' +
+        '</div>';
+      container.appendChild(row);
+    });
+  }
+
+  buildRows('synergy-list', synergies, 'с союзником', '#c8a84b');
+  buildRows('good-against-list', good_against, 'побед', '#4caf50');
+  buildRows('bad-against-list', bad_against, 'побед', '#e57373');
+
+  document.getElementById('hero-back-btn').addEventListener('click', function() {
+    searchHeroes.style.display = 'block';
+    document.querySelector('.tier-roles').style.display = 'flex';
+    heroesPageLoaded = false;
+    loadHeroesPage();
+  });
+}
+
