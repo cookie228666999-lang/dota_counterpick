@@ -4,32 +4,66 @@
     <meta charset="UTF-8">
     <title>Контрпик Дота 2</title>
     <link rel="stylesheet" href="style.css">
+    <script src="https://telegram.org/js/telegram-web-app.js"></script>
 </head>
 <body>
 
-    <h1>ДРАФТЕР</h1>
-    <p>Выбери роль:</p>
+    <!-- СТРАНИЦА 1: КОНТРПИКИ -->
+    <div id="page-draft" class="page active">
+        <h1>ДРАФТЕР</h1>
+        <p class="subtitle">Выбери роль:</p>
 
-    <div class="roles">
-        <button class="role-btn">Carry</button>
-        <button class="role-btn">Mid</button>
-        <button class="role-btn">Offlane</button>
-        <button class="role-btn">Soft supp</button>
-        <button class="role-btn">Hard supp</button>
+        <div class="roles">
+            <button class="role-btn">Carry</button>
+            <button class="role-btn">Mid</button>
+            <button class="role-btn">Offlane</button>
+            <button class="role-btn">Soft supp</button>
+            <button class="role-btn">Hard supp</button>
+        </div>
+
+        <input id="search" placeholder="поиск героя...">
+
+        <div class="hero-list"></div>
     </div>
 
-    <input id="search" placeholder="поиск героя...">
-<h2>Герои</h2>
-
-    <div class="hero-list">
-  <div class="hero-row">
-    <span>Axe</span>
-    <span class="winrate">53.3%</span>
-  </div>
+    <!-- СТРАНИЦА 2: ГЕРОИ И СБОРКИ -->
+    <div id="page-heroes" class="page">
+    <h1>ГЕРОИ</h1>
+    <p class="subtitle">Тир-лист по позициям</p>
+    <div class="tier-roles">
+        <button class="tier-role-btn active" onclick="filterTierByPos(1, this)">Carry</button>
+        <button class="tier-role-btn" onclick="filterTierByPos(2, this)">Mid</button>
+        <button class="tier-role-btn" onclick="filterTierByPos(3, this)">Offlane</button>
+        <button class="tier-role-btn" onclick="filterTierByPos(4, this)">Soft supp</button>
+        <button class="tier-role-btn" onclick="filterTierByPos(5, this)">Hard supp</button>
+    </div>
+    <input id="search-heroes" placeholder="поиск героя...">
+    <div id="heroes-list" class="hero-list"></div>
 </div>
 
+    <!-- СТРАНИЦА 3: ПАТЧИ -->
+    <div id="page-patches" class="page">
+        <h1>ПАТЧИ</h1>
+        <p class="subtitle">Последние обновления</p>
+        <div id="patches-list"></div>
+    </div>
+
+    <!-- НАВИГАЦИЯ -->
+    <nav class="bottom-nav">
+        <button class="nav-btn active" onclick="showPage('draft')">
+            <span class="nav-icon">⚔️</span>
+            <span class="nav-label">Драфт</span>
+        </button>
+        <button class="nav-btn" onclick="showPage('heroes')">
+            <span class="nav-icon">🛡️</span>
+            <span class="nav-label">Герои</span>
+        </button>
+        <button class="nav-btn" onclick="showPage('patches')">
+            <span class="nav-icon">📋</span>
+            <span class="nav-label">Патчи</span>
+        </button>
+    </nav>
 
     <script src="script.js"></script>
-
 </body>
 </html>
